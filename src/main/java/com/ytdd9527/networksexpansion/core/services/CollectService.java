@@ -136,7 +136,18 @@ public final class CollectService {
             batch.addAll(drops);
         } else {
             for (ItemStack drop : drops) {
-                batch.addAll(player.getInventory().addItem(drop).values());
+                // Inventory#addItem does not modify the stack it is given. Write the remainder
+                // back to the drop itself: collectFromBlock decides by the drop's amount whether
+                // the dropped item entity is removed, otherwise the drop ends up both in the
+                // inventory and on the ground.
+                int left = 0;
+                for (ItemStack rest : player.getInventory().addItem(drop.clone()).values()) {
+                    left += rest.getAmount();
+                }
+                drop.setAmount(left);
+                if (left > 0) {
+                    batch.add(drop);
+                }
             }
         }
         root.addItemStacks(netLocation, batch);
