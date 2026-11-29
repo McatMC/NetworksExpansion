@@ -335,6 +335,12 @@ public class CrafterManager extends NetworkObject {
             v = Math.min(maxAmount, blueprint.getAmount());
             crafterMenu.replaceExistingItem(AutoCrafter.BLUEPRINT_SLOT, StackUtils.getAsQuantity(blueprint, v));
         } else {
+            // Only ever stack onto an identical blueprint. The blueprint slot of a crafter accepts
+            // any item, without this check a consumed blueprint was turned into +1 of whatever
+            // item was sitting in that slot.
+            if (!StackUtils.itemsMatch(existingBlueprint, blueprint)) {
+                return;
+            }
             v = Math.max(
                 0,
                 Math.min(
