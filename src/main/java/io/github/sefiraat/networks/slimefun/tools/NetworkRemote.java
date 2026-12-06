@@ -27,6 +27,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
 
@@ -56,10 +57,7 @@ public class NetworkRemote extends SpecialSlimefunItem {
                     final Block block = optional.get();
                     final SlimefunItem slimefunItem = StorageCacheUtils.getSfItem(block.getLocation());
                     if (Slimefun.getProtectionManager().hasPermission(player, block, Interaction.INTERACT_BLOCK)
-                        && (slimefunItem instanceof NetworkGrid
-                        || slimefunItem instanceof NetworkCraftingGrid
-                        || slimefunItem instanceof NetworkGridNewStyle
-                        || slimefunItem instanceof NetworkCraftingGridNewStyle)) {
+                        && isSupportedGrid(slimefunItem)) {
                         setGrid(e.getItem(), block, player);
                     } else {
                         player.sendMessage(
@@ -92,7 +90,7 @@ public class NetworkRemote extends SpecialSlimefunItem {
 
         if (location != null) {
 
-            if (!location.getWorld().isChunkLoaded(location.getBlockX() / 16, location.getBlockZ() / 16)) {
+            if (!location.getWorld().isChunkLoaded(location.getBlockX() >> 4, location.getBlockZ() >> 4)) {
                 player.sendMessage(Lang.getString("messages.unsupported-operation.remote.grid_not_loaded"));
                 return;
             }
@@ -122,9 +120,7 @@ public class NetworkRemote extends SpecialSlimefunItem {
         StorageCacheUtils.executeAfterLoad(
             blockData,
             () -> {
-                if ((item instanceof NetworkGrid
-                    || item instanceof NetworkCraftingGrid
-                    || item instanceof NetworkGridNewStyle)
+                if (isSupportedGrid(item)
                     && (player.hasPermission("slimefun.inventory.bypass")
                     || Slimefun.getProtectionManager()
                     .hasPermission(player, location, Interaction.INTERACT_BLOCK))) {
@@ -137,6 +133,13 @@ public class NetworkRemote extends SpecialSlimefunItem {
                 }
             },
             false);
+    }
+
+    private static boolean isSupportedGrid(@Nullable SlimefunItem item) {
+        return item instanceof NetworkGrid
+            || item instanceof NetworkCraftingGrid
+            || item instanceof NetworkGridNewStyle
+            || item instanceof NetworkCraftingGridNewStyle;
     }
 
     public static int[] getRanges() {

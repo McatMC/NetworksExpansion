@@ -35,7 +35,7 @@ public class StorageCardConverter extends NetworkObject {
         9,      11, 12,     14, 15,     17,
         18, 19, 20, 21, 22, 23, 24, 25, 26,
     };
-    private static final int STORAGE_SLOT = 11;
+    private static final int STORAGE_SLOT = 10;
     private static final int CONVERT_SLOT = 13;
     private static final int CARD_SLOT = 16;
     private static SlimefunItem card = null;

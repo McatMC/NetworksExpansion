@@ -154,19 +154,19 @@ public class NetworkControlX extends NetworkDirectional implements SoftCellBanna
 
              */
 
+            final BlockStateSnapshotResult blockState = PaperLib.getBlockState(targetBlock, true);
+
+            if (blockState.getState() instanceof InventoryHolder) {
+                sendFeedback(blockMenu.getLocation(), FeedbackType.BLOCK_CANNOT_BE_CUT);
+                return;
+            }
+
             final ItemStack resultStack = new ItemStack(material, 1);
 
             definition.getNode().getRoot().addItemStack(blockMenu.getLocation(), resultStack);
 
             if (resultStack.getAmount() == 0) {
                 this.blockCache.add(targetPosition);
-
-                final BlockStateSnapshotResult blockState = PaperLib.getBlockState(targetBlock, true);
-
-                if (blockState.getState() instanceof InventoryHolder) {
-                    sendFeedback(blockMenu.getLocation(), FeedbackType.BLOCK_CANNOT_BE_CUT);
-                    return;
-                }
 
                 targetBlock.setType(Material.AIR, true);
                 ParticleUtils.displayParticleRandomly(
