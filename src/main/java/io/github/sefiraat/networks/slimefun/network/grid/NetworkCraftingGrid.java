@@ -131,6 +131,12 @@ public class NetworkCraftingGrid extends AbstractGrid {
             return;
         }
         crafted = event.getOutput();
+        if (crafted == null || crafted.getType().isAir() || crafted.getAmount() <= 0
+            || !BlockMenuUtil.fits(menu, crafted, CRAFT_OUTPUT_SLOT)) {
+            return;
+        }
+        SlimefunItem outputItem = SlimefunItem.getByItem(crafted);
+        if (outputItem != null && (outputItem.isDisabled() || outputItem.isDisabledIn(player.getWorld()))) return;
 
         // Push item
         if (crafted != null) {

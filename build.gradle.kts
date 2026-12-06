@@ -14,6 +14,11 @@ java {
 }
 
 repositories {
+    mavenLocal {
+        content {
+            includeVersion("com.github.SlimefunGuguProject", "Slimefun4", "331a7f5-tiangong-20261204")
+        }
+    }
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://jitpack.io")
@@ -79,7 +84,10 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     // compileOnly 依赖不会进入测试 classpath，回归测试需要真实 Bukkit 运行时
     testImplementation(libs.paper.api)
-    testImplementation(libs.slimefun4)
+    // Direct JVM tests need the server fork compiled against the current Paper Sound interface.
+    testImplementation("com.github.SlimefunGuguProject:Slimefun4:331a7f5-tiangong-20261204")
+    // SupportedPluginManager declares this API type even when the integration is disabled in tests.
+    testRuntimeOnly(libs.rosestacker)
     testImplementation("org.mockbukkit.mockbukkit:mockbukkit-v1.21:4.116.3")
 }
 

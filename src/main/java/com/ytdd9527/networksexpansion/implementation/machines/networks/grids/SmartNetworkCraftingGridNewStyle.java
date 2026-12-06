@@ -12,6 +12,7 @@ import com.balugaq.netex.api.keybind.Keybinds;
 import com.balugaq.netex.api.keybind.MultiActionHandle;
 import com.balugaq.netex.api.visual.Screen;
 import com.balugaq.netex.utils.BlockMenuUtil;
+import com.balugaq.netex.utils.CraftingInputTransaction;
 import com.balugaq.netex.utils.Debug;
 import com.balugaq.netex.utils.InventoryUtil;
 import com.balugaq.netex.utils.Lang;
@@ -42,7 +43,6 @@ import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -228,7 +228,7 @@ public class SmartNetworkCraftingGridNewStyle extends AbstractGridNewStyle {
 
     @SuppressWarnings("deprecation")
     private synchronized void tryCraft(BlockMenu menu, Player player, ClickAction action) {
-        if (player.getWorld().getNearbyEntities(player.getLocation(), 5, 5, 5).size() < THRESHOLD) {
+        if (player.getWorld().getNearbyEntities(player.getLocation(), 5, 5, 5).size() >= THRESHOLD) {
             sendFeedback(menu.getLocation(), FeedbackType.TOO_MANY_ENTITIES);
             return;
         }
@@ -290,31 +290,26 @@ public class SmartNetworkCraftingGridNewStyle extends AbstractGridNewStyle {
                 }
             }
 
-            // find enough item, consume
-            List<ItemStack> got = new ArrayList<>();
-            for (ItemStack template : templates) {
-                if (template == null) continue;
-
-                ItemStack item = root.getItemStack(menu.getLocation(), new ItemRequest(template, 1));
-                if (item == null || item.getType() == Material.AIR) {
-                    // return items
-                    for (ItemStack i2 : got) {
-                        // 1. try store back into networks
-                        root.addItemStack(menu.getLocation(), i2);
-                    }
-                    return;
-                } else {
-                    got.add(item);
-                }
-            }
-
-            // fire craft event
+            // Let protection and recipe listeners reject the craft before taking any input.
             NetworkCraftEvent event = new NetworkCraftEvent(player, this, templates, crafted.clone());
             Bukkit.getPluginManager().callEvent(event);
             if (event.isCancelled()) {
                 return;
             }
             ItemStack c2 = event.getOutput();
+            if (c2 == null || c2.getType() == Material.AIR || c2.getAmount() <= 0) {
+                return;
+            }
+            SlimefunItem outputItem = SlimefunItem.getByItem(c2);
+            if (outputItem != null && (outputItem.isDisabled() || outputItem.isDisabledIn(player.getWorld()))) return;
+
+            // Another request may have taken a repeated ingredient since the precheck.
+            if (!CraftingInputTransaction.take(
+                templates,
+                template -> root.getItemStack(menu.getLocation(), new ItemRequest(template, 1)),
+                item -> returnIngredient(root, menu, player, item))) {
+                return;
+            }
 
             // Push item
             if (c2 != null) {
@@ -343,6 +338,19 @@ public class SmartNetworkCraftingGridNewStyle extends AbstractGridNewStyle {
                 }
             }
         }
+    }
+
+    private void returnIngredient(NetworkRoot root, BlockMenu menu, Player player, ItemStack item) {
+        root.addItemStack(menu.getLocation(), item);
+        if (item.getAmount() == 0) return;
+
+        BlockMenuUtil.pushItem(menu, item, OUTPUT_SLOTS);
+        if (item.getAmount() == 0) return;
+
+        BlockMenuUtil.pushItem(menu, item, getIngredientSlots());
+        if (item.getAmount() == 0) return;
+
+        InventoryUtil.give(player, item);
     }
 
     public int[] getIngredientSlots() {

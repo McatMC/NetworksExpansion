@@ -34,7 +34,7 @@ import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -158,8 +158,8 @@ public abstract class AbstractManualCrafter extends SpecialSlimefunItem implemen
             }
         }
 
-        if (!BlockMenuUtil.fits(blockMenu, recipe.getOutput(), getOutputSlots())) {
-            sendFeedback(blockMenu.getLocation(), FeedbackType.NO_ENOUGH_SPACE);
+        List<ItemStack> outputs = prepareOutputs(recipe, player, blockMenu, world);
+        if (outputs == null) {
             return false;
         }
 
@@ -172,39 +172,7 @@ public abstract class AbstractManualCrafter extends SpecialSlimefunItem implemen
             BlockMenuUtil.consumeItem(blockMenu, getInputSlots()[i], recipe.getInput()[i].getAmount());
         }
 
-        for (ItemStack item : recipe.getOutput()) {
-            if (item != null && item.getType() != Material.AIR) {
-                SlimefunItem sfi = SlimefunItem.getByItem(item);
-                if (sfi != null) {
-                    if (sfi.isDisabled() || sfi.isDisabledIn(world)) {
-                        player.sendMessage(
-                            Lang.getString("messages.unsupported-operation.manual_crafter.disabled-output"));
-                        sendFeedback(blockMenu.getLocation(), FeedbackType.DISABLED_OUTPUT);
-                        continue;
-                    }
-                }
-                // fire craft event
-                NetworkCraftEvent event = new NetworkCraftEvent(player, this, recipe.getInput(), item);
-                Bukkit.getPluginManager().callEvent(event);
-                if (event.isCancelled()) {
-                    return false;
-                }
-                item = event.getOutput();
-
-                ItemStack left = BlockMenuUtil.pushItem(blockMenu, ItemStackUtil.getCleanItem(item), getOutputSlots());
-                if (left != null && left.getType() != Material.AIR) {
-                    player.sendMessage(Lang.getString("messages.unsupported-operation.manual_crafter.full-output"));
-                    sendFeedback(blockMenu.getLocation(), FeedbackType.NO_ENOUGH_SPACE);
-                    world.dropItem(blockMenu.getLocation(), left);
-                }
-            }
-        }
-
-        if (recipe.getConsumeEnergy() > 0) {
-            removeCharge(blockMenu.getLocation(), recipe.getConsumeEnergy());
-        }
-        player.sendMessage(Lang.getString("messages.completed-operation.manual_crafter.success"));
-        sendFeedback(blockMenu.getLocation(), FeedbackType.SUCCESS);
+        finishCraft(recipe, outputs, player, blockMenu, world);
         return true;
     }
 
@@ -213,88 +181,74 @@ public abstract class AbstractManualCrafter extends SpecialSlimefunItem implemen
         if (world == null) {
             return false;
         }
-        // ItemStack : ItemStack.getAmount()
-        Map<ItemStack, Integer> wanted = new HashMap<>();
-        for (int i = 0; i < Math.min(recipe.getInput().length, getInputSlots().length); i++) {
-            ItemStack wantedItem = recipe.getInput()[i];
+        // Reserve amounts without changing the inventory. Repeated ingredients share this budget.
+        int[] consumed = new int[getInputSlots().length];
+        for (ItemStack wantedItem : recipe.getInput()) {
             if (wantedItem == null || wantedItem.getType() == Material.AIR) {
                 continue;
             }
+            int remaining = wantedItem.getAmount();
+            for (int i = 0; i < getInputSlots().length && remaining > 0; i++) {
+                ItemStack itemInSlot = blockMenu.getItemInSlot(getInputSlots()[i]);
+                if (itemInSlot == null || !StackUtils.itemsMatch(itemInSlot, wantedItem)) continue;
+                int amount = Math.min(remaining, itemInSlot.getAmount() - consumed[i]);
+                consumed[i] += amount;
+                remaining -= amount;
+            }
+            if (remaining > 0) return false;
+        }
 
-            if (wanted.containsKey(wantedItem)) {
-                wanted.put(wantedItem, wanted.get(wantedItem) + wantedItem.getAmount());
-            } else {
-                wanted.put(wantedItem, wantedItem.getAmount());
+        List<ItemStack> outputs = prepareOutputs(recipe, player, blockMenu, world);
+        if (outputs == null) return false;
+
+        for (int i = 0; i < consumed.length; i++) {
+            if (consumed[i] > 0) {
+                BlockMenuUtil.consumeItem(blockMenu, getInputSlots()[i], consumed[i]);
             }
         }
 
-        // ItemStack : ItemStack.getAmount()
-        Map<ItemStack, Integer> have = new HashMap<>();
-        for (int slot : getInputSlots()) {
-            ItemStack itemInSlot = blockMenu.getItemInSlot(slot);
-            if (itemInSlot == null || itemInSlot.getType() == Material.AIR) {
-                continue;
-            }
+        finishCraft(recipe, outputs, player, blockMenu, world);
+        return true;
+    }
 
-            if (have.containsKey(itemInSlot)) {
-                have.put(itemInSlot, have.get(itemInSlot) + itemInSlot.getAmount());
-            } else {
-                have.put(itemInSlot, itemInSlot.getAmount());
-            }
-        }
-
-        for (Map.Entry<ItemStack, Integer> entry : wanted.entrySet()) {
-            if (!have.containsKey(entry.getKey()) || have.get(entry.getKey()) < entry.getValue()) {
-                break;
-            }
-        }
-
-        if (!BlockMenuUtil.fits(blockMenu, recipe.getOutput(), getOutputSlots())) {
-            sendFeedback(blockMenu.getLocation(), FeedbackType.NO_ENOUGH_SPACE);
-            return false;
-        }
-
-        // Consume items
-        for (Map.Entry<ItemStack, Integer> entry : wanted.entrySet()) {
-            for (int slot : getInputSlots()) {
-                ItemStack itemInSlot = blockMenu.getItemInSlot(slot);
-                if (itemInSlot == null || itemInSlot.getType() == Material.AIR) {
-                    continue;
-                }
-
-                if (StackUtils.itemsMatch(itemInSlot, entry.getKey())) {
-                    int amount = Math.min(entry.getValue(), itemInSlot.getAmount());
-                    BlockMenuUtil.consumeItem(blockMenu, slot, amount);
-
-                    wanted.put(entry.getKey(), wanted.get(entry.getKey()) - amount);
-                }
-
-                if (wanted.get(entry.getKey()) <= 0) {
-                    wanted.remove(entry.getKey());
-                    break;
-                }
-            }
-        }
-
-        assert wanted.isEmpty();
-
+    private @Nullable List<ItemStack> prepareOutputs(
+        SuperRecipe recipe, Player player, BlockMenu blockMenu, World world) {
+        List<ItemStack> outputs = new ArrayList<>();
         for (ItemStack item : recipe.getOutput()) {
-            if (item != null && item.getType() != Material.AIR) {
-                SlimefunItem sfi = SlimefunItem.getByItem(item);
-                if (sfi != null) {
-                    if (sfi.isDisabled() || sfi.isDisabledIn(world)) {
-                        player.sendMessage(
-                            Lang.getString("messages.unsupported-operation.manual_crafter.disabled-output"));
-                        sendFeedback(blockMenu.getLocation(), FeedbackType.DISABLED_OUTPUT);
-                        continue;
-                    }
-                }
-                ItemStack left = BlockMenuUtil.pushItem(blockMenu, item, getOutputSlots());
-                if (left != null && left.getType() != Material.AIR) {
-                    player.sendMessage(Lang.getString("messages.unsupported-operation.manual_crafter.full-output"));
-                    sendFeedback(blockMenu.getLocation(), FeedbackType.NO_ENOUGH_SPACE);
-                    world.dropItem(blockMenu.getLocation(), left);
-                }
+            if (item == null || item.getType().isAir()) continue;
+            if (disabledOutput(item, player, blockMenu, world)) return null;
+
+            NetworkCraftEvent event = new NetworkCraftEvent(player, this, recipe.getInput(), item.clone());
+            Bukkit.getPluginManager().callEvent(event);
+            ItemStack output = event.getOutput();
+            if (event.isCancelled() || output == null || output.getType().isAir() || output.getAmount() <= 0) return null;
+            if (disabledOutput(output, player, blockMenu, world)) return null;
+            outputs.add(ItemStackUtil.getCleanItem(output));
+        }
+        if (outputs.isEmpty() || !BlockMenuUtil.fits(blockMenu, outputs, getOutputSlots())) {
+            sendFeedback(blockMenu.getLocation(), FeedbackType.NO_ENOUGH_SPACE);
+            return null;
+        }
+        return outputs;
+    }
+
+    private boolean disabledOutput(ItemStack item, Player player, BlockMenu blockMenu, World world) {
+        SlimefunItem sfi = SlimefunItem.getByItem(item);
+        if (sfi != null && (sfi.isDisabled() || sfi.isDisabledIn(world))) {
+            player.sendMessage(Lang.getString("messages.unsupported-operation.manual_crafter.disabled-output"));
+            sendFeedback(blockMenu.getLocation(), FeedbackType.DISABLED_OUTPUT);
+            return true;
+        }
+        return false;
+    }
+
+    private void finishCraft(SuperRecipe recipe, List<ItemStack> outputs, Player player, BlockMenu blockMenu, World world) {
+        for (ItemStack item : outputs) {
+            ItemStack left = BlockMenuUtil.pushItem(blockMenu, item, getOutputSlots());
+            if (left != null && !left.getType().isAir()) {
+                player.sendMessage(Lang.getString("messages.unsupported-operation.manual_crafter.full-output"));
+                sendFeedback(blockMenu.getLocation(), FeedbackType.NO_ENOUGH_SPACE);
+                world.dropItem(blockMenu.getLocation(), left);
             }
         }
 
@@ -303,7 +257,6 @@ public abstract class AbstractManualCrafter extends SpecialSlimefunItem implemen
         }
         player.sendMessage(Lang.getString("messages.completed-operation.manual_crafter.success"));
         sendFeedback(blockMenu.getLocation(), FeedbackType.SUCCESS);
-        return true;
     }
 
     @Override

@@ -164,21 +164,22 @@ public class NetworkQuantumWorkbench extends SpecialSlimefunItem {
                 }
             }
 
+            SlimefunItem outputItem = SlimefunItem.getByItem(crafted);
+            if (outputItem != null && (outputItem.isDisabled() || outputItem.isDisabledIn(player.getWorld()))) return;
+
+            NetworkCraftEvent event = new NetworkCraftEvent(player, this, inputs, crafted);
+            Bukkit.getPluginManager().callEvent(event);
+            crafted = event.getOutput();
+            if (event.isCancelled() || crafted == null || crafted.getType().isAir() || crafted.getAmount() <= 0) return;
+            outputItem = SlimefunItem.getByItem(crafted);
+            if (outputItem != null && (outputItem.isDisabled() || outputItem.isDisabledIn(player.getWorld()))) return;
+
             if (BlockMenuUtil.fits(menu, crafted, OUTPUT_SLOT)) {
                 for (int recipeSlot : RECIPE_SLOTS) {
                     if (menu.getItemInSlot(recipeSlot) != null) {
                         BlockMenuUtil.consumeItem(menu, recipeSlot, 1, true);
                     }
                 }
-
-                // fire craft event
-                NetworkCraftEvent event = new NetworkCraftEvent(player, this, inputs, crafted);
-                Bukkit.getPluginManager().callEvent(event);
-                if (event.isCancelled()) {
-                    return;
-                }
-                crafted = event.getOutput();
-
                 BlockMenuUtil.pushItem(menu, crafted, OUTPUT_SLOT);
                 sendFeedback(menu.getLocation(), FeedbackType.SUCCESS);
             } else {

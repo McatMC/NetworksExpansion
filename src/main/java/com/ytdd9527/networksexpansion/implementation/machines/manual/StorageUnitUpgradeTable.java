@@ -134,30 +134,11 @@ public class StorageUnitUpgradeTable extends SpecialSlimefunItem implements Admi
                         // Shouldn't output or upgrade any drawer when something taking the place
                         return;
                     }
-                    if (DataStorage.isContainerLoaded(id)) {
-                        if (DataStorage.getCachedStorageData(id).isPresent()) {
-                            StorageUnitData data =
-                                DataStorage.getCachedStorageData(id).get();
-                            upgrade(data);
-                        }
-                    } else {
-                        // Schedule to the same thread to ensure that this task is running after data request
-                        DataStorage.requestStorageData(id);
-                        Networks.getQueryQueue().scheduleQuery(() -> {
-                            if (DataStorage.getCachedStorageData(id).isPresent()) {
-                                StorageUnitData data =
-                                    DataStorage.getCachedStorageData(id).get();
-                                upgrade(data);
-                            }
-                            return true;
-                        });
-                    }
                     out = NetworksDrawer.bindIdNew(
                         out, id, NetworksDrawer.isLocked(id), NetworksDrawer.isVoidExcess(id));
                 }
-                SlimefunItemStack sfis = (SlimefunItemStack) out;
-                SlimefunItem sfi = SlimefunItem.getById(sfis.getItemId());
-                if (sfi != null && sfi.isDisabled()) {
+                SlimefunItem sfi = SlimefunItem.getByItem(out);
+                if (sfi != null && (sfi.isDisabled() || sfi.isDisabledIn(p.getWorld()))) {
                     return;
                 }
 
@@ -177,20 +158,27 @@ public class StorageUnitUpgradeTable extends SpecialSlimefunItem implements Admi
                     return;
                 }
                 out = event.getOutput();
+                if (out == null || out.getType().isAir() || out.getAmount() <= 0
+                    || !BlockMenuUtil.fits(menu, out, outputSlot) || !match(menu, each.getKey())) return;
+                sfi = SlimefunItem.getByItem(out);
+                if (sfi != null && (sfi.isDisabled() || sfi.isDisabledIn(p.getWorld()))) return;
 
-                if (itemInSlot == null || itemInSlot.getType() == Material.AIR) {
-                    menu.replaceExistingItem(outputSlot, out);
-                } else if (StackUtils.itemsMatch(itemInSlot, out)) {
-                    if (itemInSlot.getAmount() + (out == null ? 0 : out.getAmount()) <= itemInSlot.getMaxStackSize()) {
-                        itemInSlot.setAmount(itemInSlot.getAmount() + (out == null ? 0 : out.getAmount()));
-                    } else {
-                        return;
-                    }
-                } else {
-                    return;
-                }
+                boolean upgradeBoundDrawer = id != -1 && NetworksDrawer.getBoundId(out) == id;
                 for (int slot : inputSlots) {
                     BlockMenuUtil.consumeItem(menu, slot);
+                }
+                BlockMenuUtil.pushItem(menu, out, outputSlot);
+                if (upgradeBoundDrawer) {
+                    if (DataStorage.isContainerLoaded(id)) {
+                        DataStorage.getCachedStorageData(id).ifPresent(this::upgrade);
+                    } else {
+                        // Commit the upgrade only after the accepted craft; keep the existing database queue order.
+                        DataStorage.requestStorageData(id);
+                        Networks.getQueryQueue().scheduleQuery(() -> {
+                            DataStorage.getCachedStorageData(id).ifPresent(this::upgrade);
+                            return true;
+                        });
+                    }
                 }
                 sendFeedback(menu.getLocation(), FeedbackType.SUCCESS);
 
